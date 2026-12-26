@@ -1,7 +1,9 @@
 import base64
 import calendar
 import copy
+import functools
 import hashlib
+import ipaddress
 import os
 import re
 import secrets
@@ -79,6 +81,45 @@ def prevent_open_redirect(url):
     ):
         return url
     return None
+
+
+@functools.lru_cache(maxsize=128)
+def _parse_networks(items):
+    return tuple(
+        ipaddress.ip_network(str(item).strip(), strict=False) for item in items
+    )
+
+
+def ip_in_networks(ip, networks):
+    """True if ip belongs to any of networks: a list of ips and/or CIDR ranges
+
+    Raises ValueError if networks contains anything else: ignoring a typo in an
+    access list would silently change who has access.
+    """
+    if isinstance(networks, str):
+        networks = [networks]
+    return any(ip in network for network in _parse_networks(tuple(networks)))
+
+
+def get_client_ip(trusted_proxies=0):
+    """Returns the client address as an ipaddress object or None if unknown
+
+    X-Forwarded-For can be forged by the client (request.remote_addr trusts it)
+    so it is only used when the number of reverse proxies in front of py4web is
+    given: each one appends the address it received the request from, hence only
+    the last trusted_proxies entries are reliable.
+    """
+    if trusted_proxies:
+        hops = request.environ.get("HTTP_X_FORWARDED_FOR", "").split(",")
+        address = hops[-trusted_proxies] if len(hops) >= trusted_proxies else ""
+    else:
+        address = request.environ.get("REMOTE_ADDR") or ""
+    try:
+        ip = ipaddress.ip_address(address.strip())
+    except ValueError:
+        return None
+    # dual stack servers report ipv4 clients as ::ffff:a.b.c.d
+    return getattr(ip, "ipv4_mapped", None) or ip
 
 
 class AttemptCounter:
@@ -278,6 +319,7 @@ class Auth(Fixture):
             "two_factor_required": "Two factor authentication required",
             "two_factor_expired": "Verification code expired",
             "too_many_attempts": "Too many failed attempts, try again later",
+            "ip_not_allowed": "Login is not allowed from this address",
         },
     }
 
@@ -347,6 +389,12 @@ class Auth(Fixture):
             login_max_attempts=10,  # failed logins per account per window
             login_max_attempts_per_ip=100,  # failed logins per ip per window
             login_attempts_window=600,  # seconds
+            # restrict logins by client address: lists of ips and/or CIDR ranges
+            login_allowed_ips=None,  # if set, only these can log in
+            login_denied_ips=None,  # these cannot log in, even if allowed above
+            # number of reverse proxies in front of py4web, needed to find the
+            # client address in X-Forwarded-For; 0 ignores that header
+            login_trusted_proxies=0,
             auth_enforcer=None,
             template_args=template_args or {},
             # trusted base url (e.g. "https://example.com") used for links
@@ -802,7 +850,11 @@ class Auth(Fixture):
         else:
             fields["action_token"] = ""
             res = store(fields)
-            if self.param.login_after_registration and not res.get("errors"):
+            if (
+                self.param.login_after_registration
+                and not res.get("errors")
+                and self.login_ip_allowed()
+            ):
                 self.store_user_in_session(res["id"])
         return res
 
@@ -818,6 +870,10 @@ class Auth(Fixture):
         user = None
         error = None
         prevent_db_lookup = False
+
+        # refuse before checking the password, not to reveal if it is valid
+        if not self.login_ip_allowed():
+            return (None, self.param.messages["errors"].get("ip_not_allowed"))
 
         # refuse to even check the password after too many failures
         if self.login_throttled(email):
@@ -888,6 +944,23 @@ class Auth(Fixture):
             return (None, error)
         return (user, None)
 
+    def login_ip_allowed(self):
+        """True if the client address is allowed to log in"""
+        allowed = self.param.login_allowed_ips
+        denied = self.param.login_denied_ips
+        if not allowed and not denied:
+            return True
+        ip = get_client_ip(self.param.login_trusted_proxies)
+        if ip is None:
+            self.logger.warning("Login refused: unknown client address")
+            return False
+        if (denied and ip_in_networks(ip, denied)) or (
+            allowed and not ip_in_networks(ip, allowed)
+        ):
+            self.logger.warning(f"Login refused from address {ip}")
+            return False
+        return True
+
     def _login_attempt_keys(self, username):
         username = (username or "").lower()
         try:
@@ -925,6 +998,8 @@ class Auth(Fixture):
 
     def check_login_blockers(self, user):
         """returns an error message if this user is not allowed to log in"""
+        if not self.login_ip_allowed():
+            return self.param.messages["errors"].get("ip_not_allowed")
         token = user.get("action_token") or ""
         if token.startswith("pending-registration:"):
             error = "registration_is_pending"
@@ -944,6 +1019,8 @@ class Auth(Fixture):
         (rotating the session uuid) and redirects to next_url
         """
         next_url = prevent_open_redirect(next_url) or URL("index")
+        if not self.login_ip_allowed():
+            raise HTTP(403, self.param.messages["errors"].get("ip_not_allowed"))
         if self.db:
             user = self.db.auth_user(user_id)
             if not user:
@@ -1609,6 +1686,8 @@ class AuthAPI:
         if "pam" in auth.plugins or "ldap" in auth.plugins:
             plugin_name = "pam" if "pam" in auth.plugins else "ldap"
             plugin = auth.plugins[plugin_name]
+            if not auth.login_ip_allowed():
+                return auth._error(auth.param.messages["errors"].get("ip_not_allowed"))
             if auth.login_throttled(username):
                 return auth._error(
                     auth.param.messages["errors"].get("too_many_attempts")
