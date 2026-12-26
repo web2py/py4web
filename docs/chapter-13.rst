@@ -118,6 +118,9 @@ Most behavioural knobs not in the constructor live on
    before the two-factor challenge fails.
 -  ``auth.param.login_after_registration`` — automatically log a user
    in once their registration is fully complete.
+-  ``auth.param.login_allowed_ips``, ``auth.param.login_denied_ips``,
+   ``auth.param.login_trusted_proxies`` — restrict logins by client
+   address; see below.
 
 The ``auth.enable()`` step creates and exposes the following RESTful
 APIs (all under ``{appname}/auth/api/...``):
@@ -275,6 +278,39 @@ Example:
 
    auth.define_tables()
    auth.fix_actions()
+
+
+Restrict logins by IP address
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Logins can be limited to some client addresses, given as lists of IPs
+and/or CIDR ranges (IPv4 or IPv6). For example in ``common.py``:
+
+.. code:: python
+
+   auth.param.login_allowed_ips = ["192.168.1.0/24", "203.0.113.7"]
+   auth.param.login_denied_ips = ["192.168.1.66"]
+
+-  If ``login_allowed_ips`` is set, only those addresses can log in. If it
+   is ``None`` or empty, every address not denied can.
+-  ``login_denied_ips`` takes precedence over ``login_allowed_ips``.
+-  The check applies to every kind of login (password, API, plugins). It is
+   made at login only: users already logged in and API tokens are not
+   affected.
+-  An invalid entry raises an error at login instead of being ignored.
+
+If py4web runs behind a reverse proxy, every request comes from the
+address of the proxy, and the client address must be read from the
+``X-Forwarded-For`` header. Since clients can forge that header it is
+ignored unless you say how many proxies are in front of py4web:
+
+.. code:: python
+
+   auth.param.login_trusted_proxies = 1
+
+Each proxy must append to the header, for example in nginx with
+``proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;``, and
+py4web must not be reachable except through them.
 
 
 Customize Auth messages

@@ -380,5 +380,115 @@ class TestLoginHardening(AuthTestBase):
         self.assertEqual(self.login(USER["password"])["status"], "success")
 
 
+class TestLoginIPRestrictions(AuthTestBase):
+    def setUp(self):
+        super().setUp()
+        request.environ.pop("HTTP_X_FORWARDED_FOR", None)
+        self.register()
+        self.verify(1)
+
+    def tearDown(self):
+        request.environ.pop("HTTP_X_FORWARDED_FOR", None)
+        request.environ.pop("REMOTE_ADDR", None)
+        super().tearDown()
+
+    def set_ip(self, ip, forwarded=None):
+        for key, value in (("REMOTE_ADDR", ip), ("HTTP_X_FORWARDED_FOR", forwarded)):
+            request.environ.pop(key, None)
+            if value is not None:
+                request.environ[key] = value
+
+    def login(self, ip, forwarded=None, password=USER["password"]):
+        self.set_ip(ip, forwarded)
+        self.on_request()
+        return self.api("login", {"email": USER["email"], "password": password})
+
+    def assertAllowed(self, *args, **kwargs):
+        self.assertEqual(self.login(*args, **kwargs)["status"], "success")
+
+    def assertRefused(self, *args, **kwargs):
+        res = self.login(*args, **kwargs)
+        self.assertEqual(res["message"], "Login is not allowed from this address")
+        self.assertIsNone(self.auth.user_id)
+
+    def test_no_restrictions(self):
+        self.assertAllowed("1.2.3.4")
+        self.assertAllowed(None)
+
+    def test_allowed(self):
+        self.auth.param.login_allowed_ips = ["10.0.0.0/8", "1.2.3.4", "2001:db8::/32"]
+        for ip in ("10.9.8.7", "1.2.3.4", "2001:db8::1", "::ffff:1.2.3.4"):
+            self.assertAllowed(ip)
+        for ip in ("1.2.3.5", "2001:db9::1", None, "", "garbage"):
+            self.assertRefused(ip)
+
+    def test_denied(self):
+        self.auth.param.login_denied_ips = ["1.2.3.4"]
+        self.assertRefused("1.2.3.4")
+        self.assertRefused("::ffff:1.2.3.4")
+        self.assertAllowed("1.2.3.5")
+        # deny wins over allow
+        self.auth.param.login_allowed_ips = ["1.2.3.0/24"]
+        self.assertRefused("1.2.3.4")
+        self.assertAllowed("1.2.3.5")
+
+    def test_wrong_password_is_not_revealed(self):
+        self.auth.param.login_denied_ips = ["1.2.3.4"]
+        self.assertRefused("1.2.3.4", password="wrong")
+
+    def test_forwarded_header_cannot_be_forged(self):
+        self.auth.param.login_allowed_ips = ["10.0.0.1"]
+        self.assertRefused("1.2.3.4", forwarded="10.0.0.1")
+        # behind one proxy only the entry it appended counts
+        self.auth.param.login_trusted_proxies = 1
+        self.assertAllowed("127.0.0.1", forwarded="10.0.0.1")
+        self.assertRefused("127.0.0.1", forwarded="10.0.0.1, 1.2.3.4")
+        self.assertRefused("127.0.0.1")
+        self.auth.param.login_trusted_proxies = 2
+        self.assertAllowed("127.0.0.1", forwarded="6.6.6.6, 10.0.0.1, 172.16.0.1")
+        self.assertRefused("127.0.0.1", forwarded="10.0.0.1")
+
+    def test_invalid_entries_are_not_ignored(self):
+        self.auth.param.login_denied_ips = ["1.2.3.4x"]
+        with self.assertRaises(ValueError):
+            self.login("1.2.3.4")
+
+    def test_redirect_based_logins(self):
+        self.auth.param.login_allowed_ips = ["10.0.0.1"]
+        for db in (self.db, None):
+            self.auth.db = db
+            for ip, status in (("1.2.3.4", 403), ("10.0.0.1", 303)):
+                self.set_ip(ip)
+                self.on_request()
+                with self.assertRaises(HTTP) as cm:
+                    self.auth.complete_login(1)
+                self.assertEqual(cm.exception.status, status)
+                self.assertEqual("user" in self.session, status == 303)
+
+    def test_plugin_api_login(self):
+        class Plugin:
+            name = "pam"
+            calls = 0
+
+            def check_credentials(self, username, password):
+                self.calls += 1
+                return True
+
+        plugin = Plugin()
+        self.auth.plugins["pam"] = plugin
+        self.auth.param.login_denied_ips = ["1.2.3.4"]
+        self.assertRefused("1.2.3.4")
+        self.assertEqual(plugin.calls, 0)
+
+    def test_login_after_registration(self):
+        self.auth.param.registration_requires_confirmation = False
+        self.auth.param.login_after_registration = True
+        self.auth.param.login_denied_ips = ["1.2.3.4"]
+        for n, ip in enumerate(("1.2.3.4", "1.2.3.5")):
+            self.set_ip(ip)
+            self.register(username=f"user{n}", email=f"user{n}@example.com")
+            self.assertEqual("user" in self.session, ip == "1.2.3.5")
+
+
 if __name__ == "__main__":
     unittest.main()
