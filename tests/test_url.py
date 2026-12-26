@@ -1,4 +1,6 @@
+import os
 import unittest
+from unittest import mock
 
 from py4web import URL, request
 
@@ -10,6 +12,20 @@ class TestURL(unittest.TestCase):
         request.app_name = "app"
         self.assertEqual(URL("index"), "/app/index")
         self.assertEqual(URL("a", "b", vars=dict(x=1), hash="y"), "/app/a/b?x=1#y")
+
+    def test_url_prefix(self):
+        with mock.patch.dict(os.environ, {"PY4WEB_URL_PREFIX": "/p"}):
+            # app names starting with (or equal to) the prefix still get it
+            for name in ("app", "pse", "p"):
+                request.app_name = name
+                self.assertEqual(URL("index"), f"/p/{name}/index")
+            # a path or mount point that already has the prefix is not doubled
+            request.app_name = "app"
+            for path in ("/p", "/p/app/index"):
+                with mock.patch.dict(request.environ, {"PATH_INFO": path}):
+                    self.assertEqual(URL(), path)
+            with mock.patch.dict(request.environ, {"SCRIPT_NAME": "/p"}):
+                self.assertEqual(URL("index"), "/p/app/index")
 
     def test_x_script_name(self):
         request.app_name = "app"

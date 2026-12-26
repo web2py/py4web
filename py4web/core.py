@@ -1084,8 +1084,12 @@ def URL(  # pylint: disable=invalid-name
             broken_parts.insert(1, "_" + static_version)
 
     url_prefix = os.environ.get("PY4WEB_URL_PREFIX", "")
-    if url_prefix and prefix and prefix.startswith(url_prefix):
-        url_prefix = ""
+    if url_prefix and prefix:
+        # request.path and script_name may already include url_prefix, app_name
+        # never does; compare whole path segments so that /p does not match /pse
+        mounted = script_name if parts else prefix
+        if f"{mounted}/".startswith(url_prefix.rstrip("/") + "/"):
+            url_prefix = ""
     url = (
         url_prefix
         + prefix
