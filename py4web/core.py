@@ -1019,6 +1019,9 @@ def get_script_name():
     return script_name.rstrip("/")
 
 
+REGEX_HTTP_ORIGIN = re.compile(r"https?://[^/\\?#@\s]+", re.IGNORECASE)
+
+
 def URL(  # pylint: disable=invalid-name
     *parts,
     vars=None,  # pylint: disable=redefined-builtin
@@ -1110,7 +1113,11 @@ def URL(  # pylint: disable=invalid-name
     if hash:
         url += f"#{hash}"
     if scheme is not False:
-        original_url = request.environ.get("HTTP_ORIGIN") or request.url
+        # the Origin can be "null" (sent by browsers for privacy) or not a web
+        # address (chrome-extension://...): no link can be built from those
+        original_url = request.environ.get("HTTP_ORIGIN") or ""
+        if not REGEX_HTTP_ORIGIN.fullmatch(original_url):
+            original_url = request.url
         orig_scheme, _, domain = original_url.split("/", 3)[:3]
         expected_domains = [
             domain_item.strip()

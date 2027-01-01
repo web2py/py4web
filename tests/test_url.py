@@ -27,6 +27,44 @@ class TestURL(unittest.TestCase):
             with mock.patch.dict(request.environ, {"SCRIPT_NAME": "/p"}):
                 self.assertEqual(URL("index"), "/p/app/index")
 
+    def test_scheme_and_origin(self):
+        request.app_name = "app"
+        # as behind a proxy that terminates TLS
+        env = {
+            "HTTP_HOST": "127.0.0.1:8000",
+            "HTTP_X_FORWARDED_HOST": "example.com",
+            "HTTP_X_FORWARDED_PROTO": "https",
+        }
+
+        def url(origin, scheme=True):
+            with mock.patch.dict(request.environ, env):
+                # drop the cached url, and what other tests may leave behind
+                for key in ("url", "urlparts"):
+                    request.environ.pop(f"ombott.request.{key}", None)
+                request.environ.pop("HTTP_ORIGIN", None)
+                if origin is not None:
+                    request.environ["HTTP_ORIGIN"] = origin
+                return URL("index", scheme=scheme)
+
+        self.assertEqual(url(None), "https://example.com/app/index")
+        for origin in ("http://other.com", "http://other.com:8000", "http://[::1]:80"):
+            self.assertEqual(url(origin), origin + "/app/index")
+        # an origin that is not a web address is ignored
+        for origin in (
+            "null",
+            "",
+            "other.com",
+            "https://",
+            "https:///x",
+            "https://a@other.com",
+            "chrome-extension://abcdef",
+        ):
+            self.assertEqual(url(origin), "https://example.com/app/index", origin)
+            self.assertEqual(url(origin, None), "//example.com/app/index")
+            self.assertEqual(url(origin, "http"), "http://example.com/app/index")
+        with mock.patch.dict(os.environ, {"PY4WEB_DOMAINS": "good.com"}):
+            self.assertEqual(url("null"), "https://good.com/app/index")
+
     def test_x_script_name(self):
         request.app_name = "app"
         env = request.environ
