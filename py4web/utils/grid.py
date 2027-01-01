@@ -516,7 +516,8 @@ class Grid:
         :              and use all fields of that table
         :param field_id: the id field of the primary table for the grid - if there are multiple tables (joined)
                             then the table for this field is used as the table for edit/details/delete
-        :param show_id: show the record id field on list page - default = False
+        :param show_id: set to False to hide the record id field on the list page when columns
+                        is not specified, set to True to also show it in the forms
         :param orderby: pydal orderby field or list of fields
         :param left: if joining other tables, specify the pydal left expression here
         :param headings: list of headings to be used for list page - if not provided use the field label
@@ -799,7 +800,13 @@ class Grid:
 
         # if no column specified use all fields
         if not self.param.columns:
-            self.param.columns = [field for field in self.table if field.readable]
+            # the id is shown unless the caller asked not to (None means not specified)
+            self.param.columns = [
+                field
+                for field in self.table
+                if field.readable
+                and (field.type != "id" or self.param.show_id is not False)
+            ]
         # convert to column object
         self.columns = []
 

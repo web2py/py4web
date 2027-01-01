@@ -59,6 +59,23 @@ class GridSecurityTest(unittest.TestCase):
         html = str(self.make_grid({}, orderby=~self.db.thing.name))
         self.assertIn(by_name, html)
 
+    def test_show_id(self):
+        def keys(**kwargs):
+            grid = self.make_grid({}, details=False, editable=False, deletable=False, **kwargs)
+            return [col.key for col in grid.columns]
+
+        everything = ["thing-id", "thing-name", "thing-owner"]
+        self.assertEqual(keys(), everything)
+        self.assertEqual(keys(show_id=True), everything)
+        self.assertEqual(keys(show_id=False), everything[1:])
+        # columns listed explicitly are always shown
+        columns = [self.db.thing.id, self.db.thing.name]
+        self.assertEqual(keys(show_id=False, columns=columns), everything[:2])
+        # the action buttons still know which record they refer to
+        html = str(self.make_grid({}, show_id=False))
+        self.assertNotIn("orderby=~thing.id", html)
+        self.assertRegex(html, r"mode=edit&(amp;)?id=1\b")
+
     def test_details_own_record(self):
         grid = self.make_grid({"mode": "details", "id": 1})
         self.assertEqual(grid.record.name, "mine")
