@@ -2,7 +2,7 @@ import sys
 
 __author__ = "Massimo Di Pierro <massimo.dipierro@gmail.com>"
 __license__ = "BSD-3-Clause"
-__version__ = "1.20261231.0"
+__version__ = "1.20270101.0"
 
 
 def _maybe_gevent():
