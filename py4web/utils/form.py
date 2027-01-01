@@ -33,7 +33,12 @@ def compat_represent(field, value, row):
     """Same as field.represent(value, row) but backward compatible in case field.represent only takes value"""
     represent = field.represent
     if not represent:
-        return value or ""
+        if field.type == "password":
+            # never display a stored password, not even its hash
+            return "********" if value else ""
+        # display zeros, but not None, empty strings, and empty lists
+        is_zero = value == 0 and value is not False
+        return value if value or is_zero else ""
     try:
         return represent(value, row)
     except TypeError:
@@ -921,6 +926,8 @@ class Form(object):
                     elif len(original_value) == 0:
                         original_value = None
                 (value, error) = field.validate(original_value, record_id)
+                if not error and self._is_duplicate(field, value, record_id):
+                    error = self.T("Value already in database")
                 if field.type == "password" and record_id and value is None:
                     continue
                 if field.type == "upload":
@@ -987,6 +994,18 @@ class Form(object):
                     )
                 }
                 self.update_or_insert(db_vars)
+
+    def _is_duplicate(self, field, value, record_id):
+        """True if storing value would violate the field's unique constraint"""
+        if not self.dbio or not field.unique or value is None:
+            return False
+        if field.type in ("password", "upload", "blob"):
+            return False
+        # the constraint also applies to records hidden by a common filter
+        query = field == value
+        if record_id:
+            query &= self.table._id != record_id
+        return not self.table._db(query, ignore_common_filters=True).isempty()
 
     def _read_vars_from_record(self, table):
         if isinstance(table, list):

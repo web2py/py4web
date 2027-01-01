@@ -46,6 +46,19 @@ class GridSecurityTest(unittest.TestCase):
             func()
         self.assertEqual(cm.exception.status, 303)
 
+    def test_first_click_on_sorted_column_reverses_order(self):
+        by_id, by_name = "orderby=thing.id", "orderby=thing.name"
+        html = str(self.make_grid({}))
+        self.assertIn("orderby=~thing.id", html)
+        self.assertIn(by_name, html)
+        html = str(self.make_grid({"orderby": "~thing.id"}))
+        self.assertIn(by_id, html)
+        html = str(self.make_grid({}, orderby=self.db.thing.name))
+        self.assertIn(by_id, html)
+        self.assertIn("orderby=~thing.name", html)
+        html = str(self.make_grid({}, orderby=~self.db.thing.name))
+        self.assertIn(by_name, html)
+
     def test_details_own_record(self):
         grid = self.make_grid({"mode": "details", "id": 1})
         self.assertEqual(grid.record.name, "mine")

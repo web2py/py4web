@@ -109,3 +109,71 @@ class FormProcessTest(unittest.TestCase):
         form = self.post([("name", "Max"), ("cars", "2")])
         self.assertTrue(form.accepted, form.errors)
         self.assertEqual(self.db.owner(form.vars["id"]).cars, [2])
+
+
+class FormUniqueAndReadonlyTest(unittest.TestCase):
+    def setUp(self):
+        from py4web import DAL
+
+        self.db = DAL("sqlite:memory")
+        self.db.define_table(
+            "item",
+            Field("name", unique=True),
+            Field("n", "integer"),
+            Field("d", "double"),
+            Field("secret", "password"),
+        )
+        self.db.item.insert(name="a", n=0, d=0.0, secret="pbkdf2$hash")
+        self.db.item.insert(name="b")
+        request.app_name = "app"
+        request.cookies.clear()
+        response._cookies = ""
+
+    def tearDown(self):
+        self.db.close()
+
+    def post(self, record=None, **data):
+        from urllib.parse import urlencode
+
+        body = urlencode(dict(data, _formname="item")).encode()
+        request.environ.update(
+            {
+                "REQUEST_METHOD": "POST",
+                "wsgi.input": io.BytesIO(body),
+                "CONTENT_LENGTH": str(len(body)),
+                "CONTENT_TYPE": "application/x-www-form-urlencoded",
+            }
+        )
+        for key in list(request.environ):
+            if key.startswith("ombott.request.") and key not in (
+                "ombott.request.cookies",
+                "ombott.request.ext.app_name",
+            ):
+                del request.environ[key]
+        return Form(self.db.item, record, csrf_protection=False, form_name="item")
+
+    def test_duplicate_of_unique_field_is_a_form_error(self):
+        form = self.post(name="a")
+        self.assertFalse(form.accepted)
+        self.assertEqual(form.errors, {"name": "Value already in database"})
+        self.assertEqual(self.db(self.db.item).count(), 2)
+        self.assertTrue(self.post(name="c").accepted)
+
+    def test_edit_record_with_unique_field(self):
+        self.assertTrue(self.post(1, name="a", n="5").accepted)
+        self.assertEqual(self.db.item(1).n, 5)
+        self.assertIn("name", self.post(1, name="b").errors)
+
+    def test_unique_checks_records_hidden_by_common_filter(self):
+        self.db.item._common_filter = lambda query: self.db.item.name != "a"
+        self.assertIn("name", self.post(name="a").errors)
+
+    def test_readonly_shows_zeros_and_masks_password(self):
+        html = str(Form(self.db.item, 1, readonly=True, csrf_protection=False))
+        self.assertIn(">0</div>", html)
+        self.assertIn(">0.0</div>", html)
+        self.assertIn("********", html)
+        self.assertNotIn("pbkdf2", html)
+        html = str(Form(self.db.item, 2, readonly=True, csrf_protection=False))
+        self.assertNotIn("None", html)
+        self.assertNotIn("********", html)
