@@ -1140,8 +1140,22 @@ class Grid:
 
         return div
 
+    def _default_sort_order(self):
+        """The sort order, as in the orderby query parameter, when none is requested"""
+        orderby = self.param.orderby
+        if orderby is None:
+            # pydal sorts paginated records by id
+            return "" if self.param.groupby else str(self.db[self.tablename]._id)
+        for col in self.columns:
+            if col.orderby is not None and not isinstance(col.orderby, str):
+                if str(orderby) == str(col.orderby):
+                    return str(col.orderby)
+                if str(orderby) == str(~col.orderby):
+                    return "~" + str(col.orderby)
+        return ""
+
     def _make_table_header(self):
-        sort_order = request.query.get("orderby", "")
+        sort_order = request.query.get("orderby") or self._default_sort_order()
 
         thead = THEAD(_class=self.get_style("grid-thead"))
         for index, col in enumerate(self.columns):
