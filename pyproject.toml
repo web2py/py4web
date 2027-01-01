@@ -28,7 +28,7 @@ dependencies = [
     "pluralize >= 20260519.2",
     "rocket3 >= 20260526.0",
     "yatl >= 20260805.1",
-    "pydal >= 20270101.1",
+    "pydal >= 20270101.2",
     "watchfiles >= 1.0",
 ]
 

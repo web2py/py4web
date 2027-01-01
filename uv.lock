@@ -846,7 +846,7 @@ requires-dist = [
     { name = "pluralize", specifier = ">=20260519.2" },
     { name = "portalocker" },
     { name = "pycryptodome" },
-    { name = "pydal", specifier = ">=20270101.1" },
+    { name = "pydal", specifier = ">=20270101.2" },
     { name = "pygments", specifier = ">=2.20.0" },
     { name = "pyjwt", specifier = ">=2.12.0" },
     { name = "pystemmer", marker = "extra == 'docs'", specifier = ">=2.2" },
@@ -911,11 +911,11 @@ wheels = [
 
 [[package]]
 name = "pydal"
-version = "20270101.1"
+version = "20270101.2"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/0c/9e/04a4914a55a3f45081ba57b5ea7e51acca050659a149fc838ec41551cdc3/pydal-20270101.1.tar.gz", hash = "sha256:66b382feb6cef1a7e78153a884ae505700e7e4504131d2296454de6eddf7780a", size = 434810, upload-time = "2027-01-01T08:31:29.853Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cd/0b/cb55300d4e7a02797eab5f8ece8968f5a95f3610f2086d71469fad8b9225/pydal-20270101.2.tar.gz", hash = "sha256:90e16ff64920b9bdf6552d814cdbe3f5cfd01b5acedc868e90d5b0a7cbf987f0", size = 439378, upload-time = "2027-01-01T14:36:05.719Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a1/ee/8fb137ce09946fafa4bde1f0d060cb646b6a1ae9de66d2d4b8e7c71f755f/pydal-20270101.1-py2.py3-none-any.whl", hash = "sha256:376f9bc6ca9da30240860308b41c4ced7bd5e8c3f97e5355121d7a3a672cdc2c", size = 328225, upload-time = "2027-01-01T08:31:26.74Z" },
+    { url = "https://files.pythonhosted.org/packages/98/f6/d33788bbf1895578629bf8be479d95376d0030ca9c4287548caacc675eaf/pydal-20270101.2-py2.py3-none-any.whl", hash = "sha256:3d5401bbc0636ce30438aed14a281d8a5ec3cac59a28bf5869f964bbb7173fd3", size = 330269, upload-time = "2027-01-01T14:36:02.81Z" },
 ]
 
 [[package]]
